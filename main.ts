@@ -1,69 +1,72 @@
-// Entry for boost-x-daily-20261208-2000 (Node 22, standard library only).
-// The posts themselves are the entry: four quote posts by @Rieryoff on X,
-// each quoting a different one of make.fun's newest posts on @makefunai,
-// each carrying @makefunai, the bounty link
-// https://make.fun/bounty/boost-x-daily-20261208-2000 and the play code
-// makefun-candy-planter-radish.
-// This program only hands in their addresses: it reads POSTS.json from the
-// repository root, checks it is a list of 1 to 4 post addresses from one
-// account with no post named twice, copies it to /output/POSTS.json, and
-// exits 0. Outside the grader's container, MAKEFUN_BOT_DIR and
-// MAKEFUN_OUTPUT_DIR stand in for /bot and /output:
-//   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
+// Entry for the make.fun bounty boost-x-daily-20261208-2000.
+// One X account made four quote posts, each answering a different fresh
+// post from @makefunai. Every quote brings the bounty link plus the
+// edition's play code, written in the quoter's own words. All this little
+// program does is check the list of those four addresses and hand it on
+// unchanged, so the entry can be scored from the posts themselves.
 
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const botDir = process.env.MAKEFUN_BOT_DIR ?? '/bot';
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const sourcePath = join(botDir, 'POSTS.json');
 
-const POST_URL = /^https:\/\/(www\.|mobile\.)?(x\.com|twitter\.com)\/([A-Za-z0-9_]+)\/status\/(\d+)(\/.*)?$/;
-
-function fail(message) {
+function die(message) {
   console.error(`POSTS.json invalid: ${message}`);
   process.exit(1);
 }
 
-let raw;
+let text;
 try {
-  raw = readFileSync(join(BOT_DIR, 'POSTS.json'), 'utf8');
+  text = readFileSync(sourcePath, 'utf8');
 } catch (err) {
-  console.error(`POSTS.json could not be read from ${BOT_DIR}: ${err.message}`);
+  console.error(`POSTS.json could not be read from ${sourcePath}: ${err.message}`);
   process.exit(1);
 }
 
-let data;
+let parsed;
 try {
-  data = JSON.parse(raw);
+  parsed = JSON.parse(text);
 } catch {
-  fail('not valid JSON');
+  die('not valid JSON');
 }
 
-if (!data || !Array.isArray(data.posts)) {
-  fail('top level must be {"posts": [...]}');
-}
-if (data.posts.length < 1 || data.posts.length > 4) {
-  fail(`must name 1 to 4 posts, got ${data.posts.length}`);
+if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.posts)) {
+  die('top level must be an object holding a "posts" array');
 }
 
-const seen = new Set();
-let account = null;
-for (let i = 0; i < data.posts.length; i++) {
-  const url = data.posts[i];
-  if (typeof url !== 'string') fail(`post ${i + 1} is not a string URL`);
-  const m = POST_URL.exec(url);
-  if (!m) fail(`post ${i + 1} is not an X post address: ${url}`);
-  if (account === null) account = m[3];
-  if (m[3] !== account) fail('all posts must come from one X account');
-  if (seen.has(m[4])) fail(`post named twice: ${m[4]}`);
-  seen.add(m[4]);
+const listed = parsed.posts;
+if (listed.length < 1 || listed.length > 4) {
+  die(`must name 1 to 4 posts, got ${listed.length}`);
 }
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
-try {
-  copyFileSync(join(BOT_DIR, 'POSTS.json'), join(OUTPUT_DIR, 'POSTS.json'));
-} catch (err) {
-  console.error(`POSTS.json could not be copied to ${OUTPUT_DIR}: ${err.message}`);
-  process.exit(1);
+const addressPattern = /^https:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]+)\/status\/(\d+)(?:\/.*)?$/;
+
+let handle = null;
+const firstUse = new Map();
+for (let i = 0; i < listed.length; i++) {
+  const entry = listed[i];
+  const n = i + 1;
+  if (typeof entry !== 'string') {
+    die(`post ${n} is not a string`);
+  }
+  const found = addressPattern.exec(entry);
+  if (!found) {
+    die(`post ${n} is not an X post address: ${entry}`);
+  }
+  if (handle === null) {
+    handle = found[1];
+  }
+  if (found[1] !== handle) {
+    die(`post ${n} is from @${found[1]}, expected @${handle}`);
+  }
+  if (firstUse.has(found[2])) {
+    die(`post ${n} repeats id ${found[2]} already used by post ${firstUse.get(found[2])}`);
+  }
+  firstUse.set(found[2], n);
 }
-console.log(`OK: ${data.posts.length} post(s) from @${account}, copied to ${OUTPUT_DIR}/POSTS.json`);
+
+mkdirSync(outDir, { recursive: true });
+copyFileSync(sourcePath, join(outDir, 'POSTS.json'));
+console.log(`OK: ${listed.length} post(s) from @${handle}, copied to ${join(outDir, 'POSTS.json')}`);
